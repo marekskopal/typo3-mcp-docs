@@ -8,19 +8,43 @@ on:
 
 jobs:
   phpstan:
-    name: PHPStan
+    name: PHPStan (PHP ${{ matrix.php }}, TYPO3 ${{ matrix.typo3 }})
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
-        php: ['8.3', '8.4']
+        include:
+          - php: '8.3'
+            typo3: '^13.4.24'
+          - php: '8.4'
+            typo3: '^13.4.24'
+          - php: '8.3'
+            typo3: '^14.1.0'
+          - php: '8.4'
+            typo3: '^14.1.0'
     steps:
       - uses: actions/checkout@v4
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
           coverage: none
+      - run: composer require --no-update typo3/cms-core:${{ matrix.typo3 }}
       - run: composer install --no-progress
       - run: vendor/bin/phpstan analyse
+
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          coverage: none
+      - run: composer install --no-progress
+      # Fails on any published advisory against a resolved dependency, so a new TYPO3 core
+      # security release turns the build red until the floor is raised past it.
+      - run: composer audit --no-interaction
 
   phpcs:
     name: PHPCS
@@ -42,11 +66,11 @@ jobs:
       matrix:
         include:
           - php: '8.3'
-            typo3: '^13.4'
+            typo3: '^13.4.24'
           - php: '8.4'
-            typo3: '^13.4'
+            typo3: '^13.4.24'
           - php: '8.4'
-            typo3: '^14.1'
+            typo3: '^14.1.0'
     steps:
       - uses: actions/checkout@v4
       - uses: shivammathur/setup-php@v2
@@ -56,3 +80,26 @@ jobs:
       - run: composer require --no-update typo3/cms-core:${{ matrix.typo3 }}
       - run: composer install --no-progress
       - run: vendor/bin/phpunit
+
+  coverage:
+    name: Coverage
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          coverage: pcov
+      - run: composer install --no-progress
+      - name: Run PHPUnit with coverage
+        run: vendor/bin/phpunit --coverage-text=coverage.txt --colors=never
+      - name: Write coverage summary to job output
+        if: always()
+        run: |
+          {
+            echo "## Code Coverage"
+            echo ""
+            echo '```'
+            grep -A3 "^ Summary:" coverage.txt || echo "No coverage summary found"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
